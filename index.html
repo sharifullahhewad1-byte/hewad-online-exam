@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#071827">
+<title>HEWAD ONLINE EXAM</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">H</div>
+    <div>
+      <h2>HEWAD ONLINE EXAM</h2>
+      <small>Smart Examination Platform</small>
+    </div>
+  </div>
+  <button id="logoutBtn" class="btn danger hidden" onclick="logout()">Logout</button>
+</header>
+
+<main class="container">
+
+<section id="homePage" class="page">
+  <div class="hero">
+    <span class="badge">ONLINE EXAMINATION SYSTEM</span>
+    <h1>Examinations Made<br><span>Simple & Smart.</span></h1>
+    <p>A professional examination platform for schools, universities and educational institutions.</p>
+    <div class="hero-actions">
+      <button class="btn primary" onclick="showPage('institutionPage')">Institution Login</button>
+      <button class="btn outline" onclick="showPage('studentPage')">Student Portal</button>
+    </div>
+  </div>
+
+  <div class="feature-grid">
+    <div class="feature"><h3>01</h3><b>Secure Exams</b><p>Institution-based examination management.</p></div>
+    <div class="feature"><h3>02</h3><b>Smart Timer</b><p>Automatic question timing and navigation.</p></div>
+    <div class="feature"><h3>03</h3><b>Instant Results</b><p>Automatic scoring and result management.</p></div>
+  </div>
+</section>
+
+<section id="institutionPage" class="page hidden">
+  <div class="panel narrow">
+    <button class="back" onclick="showPage('homePage')">← Back</button>
+    <h2>Institution Account</h2>
+    <div class="tabs">
+      <button onclick="authTab('login')" id="loginTab" class="active">Login</button>
+      <button onclick="authTab('signup')" id="signupTab">Register</button>
+    </div>
+
+    <form id="loginForm">
+      <label>Email</label>
+      <input id="loginEmail" type="email" required placeholder="Institution email">
+      <label>Password</label>
+      <input id="loginPassword" type="password" required placeholder="Password">
+      <button class="btn primary full">Login</button>
+    </form>
+
+    <form id="signupForm" class="hidden">
+      <label>Institution Name</label>
+      <input id="institutionName" required placeholder="Institution name">
+      <label>Email</label>
+      <input id="institutionEmail" type="email" required placeholder="Email address">
+      <label>Country</label>
+      <input id="institutionCountry" required placeholder="Country">
+      <label>City</label>
+      <input id="institutionCity" required placeholder="City">
+      <label>Password</label>
+      <input id="signupPassword" type="password" minlength="6" required placeholder="Minimum 6 characters">
+      <button class="btn primary full">Create Account</button>
+    </form>
+    <p id="authMessage" class="message"></p>
+  </div>
+</section>
+
+<section id="dashboardPage" class="page hidden">
+  <div class="dashboard-head">
+    <div>
+      <span class="badge">ADMIN WORKSPACE</span>
+      <h2 id="dashboardInstitution">Institution Dashboard</h2>
+    </div>
+    <button class="btn primary" onclick="showPage('createExamPage')">+ Create Exam</button>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat"><small>Total Exams</small><strong id="totalExams">0</strong></div>
+    <div class="stat"><small>Published</small><strong id="publishedExams">0</strong></div>
+    <div class="stat"><small>Students</small><strong id="totalStudents">0</strong></div>
+    <div class="stat"><small>Attempts</small><strong id="totalAttempts">0</strong></div>
+  </div>
+
+  <div class="panel">
+    <h3>Your Examinations</h3>
+    <div id="examList" class="exam-list">Loading...</div>
+  </div>
+</section>
+
+<section id="createExamPage" class="page hidden">
+  <div class="panel">
+    <button class="back" onclick="showPage('dashboardPage')">← Dashboard</button>
+    <h2>Create Examination</h2>
+    <form id="examForm">
+      <label>Exam Title</label>
+      <input id="examTitle" required placeholder="Example: Final Examination">
+      <label>Subject</label>
+      <input id="examSubject" required placeholder="Subject name">
+      <label>Description</label>
+      <textarea id="examDescription" placeholder="Exam description"></textarea>
+      <div class="form-grid">
+        <div><label>Duration (Minutes)</label><input id="examDuration" type="number" min="1" value="30" required></div>
+        <div><label>Seconds / Question</label><input id="questionSeconds" type="number" min="5" value="20" required></div>
+        <div><label>Pass Percentage</label><input id="passPercentage" type="number" min="1" max="100" value="60" required></div>
+        <div><label>Access Code</label><input id="accessCode" required placeholder="EXAM2026"></div>
+      </div>
+      <button class="btn primary full">Create Exam</button>
+    </form>
+    <p id="examMessage" class="message"></p>
+  </div>
+</section>
+
+<section id="questionsPage" class="page hidden">
+  <div class="panel">
+    <button class="back" onclick="showPage('dashboardPage')">← Dashboard</button>
+    <h2 id="questionExamTitle">Exam Questions</h2>
+    <form id="questionForm">
+      <label>Question</label>
+      <textarea id="questionText" required></textarea>
+      <div class="form-grid">
+        <div><label>Option A</label><input id="optionA" required></div>
+        <div><label>Option B</label><input id="optionB" required></div>
+        <div><label>Option C</label><input id="optionC" required></div>
+        <div><label>Option D</label><input id="optionD" required></div>
+      </div>
+      <label>Correct Answer</label>
+      <select id="correctOption">
+        <option value="A">Option A</option>
+        <option value="B">Option B</option>
+        <option value="C">Option C</option>
+        <option value="D">Option D</option>
+      </select>
+      <label>Marks</label>
+      <input id="questionMarks" type="number" min="1" value="1">
+      <button class="btn primary full">Add Question</button>
+    </form>
+    <div id="questionList"></div>
+    <div class="actions">
+      <button class="btn success" onclick="publishExam()">Publish Exam</button>
+      <button class="btn outline" onclick="closeExam()">Close Exam</button>
+    </div>
+  </div>
+</section>
+
+<section id="studentPage" class="page hidden">
+  <div class="panel narrow">
+    <button class="back" onclick="showPage('homePage')">← Home</button>
+    <h2>Student Examination Portal</h2>
+    <form id="studentStartForm">
+      <label>Exam Access Code</label>
+      <input id="studentAccessCode" required placeholder="Enter exam code">
+      <label>Student Name</label>
+      <input id="studentName" required>
+      <label>Father Name</label>
+      <input id="studentFather" required>
+      <label>Institution Name</label>
+      <input id="studentInstitution" required>
+      <label>Faculty / Class</label>
+      <input id="studentFaculty" required>
+      <label>Semester / Grade</label>
+      <input id="studentSemester" required>
+      <button class="btn primary full">Start Examination</button>
+    </form>
+    <p id="studentMessage" class="message"></p>
+  </div>
+</section>
+
+<section id="examPage" class="page hidden">
+  <div class="exam-top">
+    <div><small>EXAMINATION</small><h2 id="runningExamTitle"></h2></div>
+    <div class="timer-box"><small>TIME LEFT</small><strong id="timer">20</strong></div>
+  </div>
+  <div class="progress"><div id="progressBar"></div></div>
+  <div class="panel">
+    <div class="question-meta">
+      <span id="questionCounter">Question 1</span>
+      <span id="questionMarksDisplay">1 Mark</span>
+    </div>
+    <h3 id="runningQuestion"></h3>
+    <div id="runningOptions" class="options"></div>
+    <button class="btn primary full" onclick="nextQuestion()">Next Question →</button>
+  </div>
+  <p class="warning">Do not refresh or close this examination page.</p>
+</section>
+
+<section id="resultPage" class="page hidden">
+  <div class="panel narrow result-panel">
+    <div class="result-icon">✓</div>
+    <h2>Examination Completed</h2>
+    <p id="resultStudent"></p>
+    <div class="score" id="resultScore">0</div>
+    <h3 id="resultStatus"></h3>
+    <p id="resultDetails"></p>
+    <button class="btn primary full" onclick="showPage('homePage')">Return Home</button>
+  </div>
+</section>
+
+<section id="resultsAdminPage" class="page hidden">
+  <div class="panel">
+    <button class="back" onclick="showPage('dashboardPage')">← Dashboard</button>
+    <h2>Examination Results</h2>
+    <button class="btn outline" onclick="exportResults()">Export CSV</button>
+    <div id="resultsList"></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <b>HEWAD ONLINE EXAM</b>
+  <p>Developed by Sharifullah Hewad</p>
+  <small>Smart Education • Smart Examination</small>
+</footer>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
