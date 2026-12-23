@@ -1,29 +1,36 @@
 /* =========================================
    HEWAD ONLINE EXAM
-   Main JavaScript
+   Main Application
    Creator: Sharifullah Hewad
 ========================================= */
 
-// 1. SUPABASE SETTINGS
-const SUPABASE_URL = "https://emwhlyjqnwjuzwaehiem.supabase.co";
+const SUPABASE_URL =
+"https://emwhlyjqnwjuzwaehiem.supabase.co";
 
-const SUPABASE_PUBLISHABLE_KEY =
+const SUPABASE_KEY =
 "sb_publishable_F_mK7r7VxC4NKQiQKwilqw_LaEMDkmX";
 
 let db = null;
+
 let currentUser = null;
 let currentInstitution = null;
 let currentExam = null;
-let currentAttempt = null;
+
 let examQuestions = [];
-let questionIndex = 0;
-let examAnswers = {};
+let currentQuestionIndex = 0;
+let selectedAnswers = {};
+
 let questionTimer = null;
 let secondsLeft = 20;
-let currentQuestionSeconds = 20;
+
+let currentAttemptId = null;
+let currentStudent = null;
 
 
-// 2. INITIALIZE
+/* =========================================
+   INITIALIZATION
+========================================= */
+
 document.addEventListener("DOMContentLoaded", async () => {
 
     if (!window.supabase) {
@@ -33,10 +40,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     db = window.supabase.createClient(
         SUPABASE_URL,
-        SUPABASE_PUBLISHABLE_KEY
+        SUPABASE_KEY
     );
 
-    const { data } = await db.auth.getSession();
+    bindForms();
+
+    const { data, error } = await db.auth.getSession();
+
+    if (error) {
+        console.error(error);
+    }
 
     if (data.session) {
         currentUser = data.session.user;
@@ -45,10 +58,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     db.auth.onAuthStateChange(async (event, session) => {
 
-        currentUser = session?.user || null;
+        if (session) {
+            currentUser = session.user;
 
-        if (currentUser) {
-            await loadInstitution();
+            setTimeout(async () => {
+                await loadInstitution();
+            }, 0);
+
+        } else {
+            currentUser = null;
+            currentInstitution = null;
+
+            const logoutBtn = document.getElementById("logoutBtn");
+
+            if (logoutBtn) {
+                logoutBtn.classList.add("hidden");
+            }
         }
 
     });
@@ -56,196 +81,288 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 
-// 3. GENERAL FUNCTIONS
-function showPage(pageId) {
+/* =========================================
+   GLOBAL HELPERS
+========================================= */
 
-    document.querySelectorAll(".page").forEach(page => {
-        page.classList.remove("active");
-    });
-
-    const page = document.getElementById(pageId);
-
-    if (page) {
-        page.classList.add("active");
-    }
-
-    window.scrollTo(0, 0);
+function $(id) {
+    return document.getElementById(id);
 }
-
 
 function notify(message) {
     alert(message);
 }
 
+function showMessage(id, message, error = false) {
 
-function safeText(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;"
-    })[char]);
+    const el = $(id);
+
+    if (!el) return;
+
+    el.textContent = message;
+
+    el.style.color = error ? "#ef5350" : "#12c6b2";
+}
+
+function handleError(error, target = "authMessage") {
+
+    console.error(error);
+
+    showMessage(
+        target,
+        error?.message || "An unexpected error occurred.",
+        true
+    );
 }
 
 
-function generateAccessCode() {
-    return "HEWAD-" + Math.random().toString(36)
-        .substring(2, 8).toUpperCase();
-}
+/* =========================================
+   PAGE NAVIGATION
+========================================= */
 
+function showPage(pageId) {
 
-// 4. AUTHENTICATION TABS
-function authTab(tab) {
+    const pages = document.querySelectorAll(".page");
 
-    const login = document.getElementById("loginForm");
-    const signup = document.getElementById("signupForm");
-
-    if (login) login.style.display = tab === "login" ? "block" : "none";
-    if (signup) signup.style.display = tab === "signup" ? "block" : "none";
-
-}
-
-
-// 5. LOGIN
-document.getElementById("loginForm")?.addEventListener("submit", async e => {
-
-    e.preventDefault();
-
-    const email = document.getElementById("loginEmail").value.trim();
-    const password = document.getElementById("loginPassword").value;
-
-    const { data, error } = await db.auth.signInWithPassword({
-        email,
-        password
+    pages.forEach(page => {
+        page.classList.add("hidden");
     });
 
-    if (error) {
-        notify(error.message);
-        return;
+    const target = $(pageId);
+
+    if (target) {
+        target.classList.remove("hidden");
+        window.scrollTo(0, 0);
+    } else {
+        console.error("Page not found:", pageId);
+    }
+}
+
+window.showPage = showPage;
+
+
+/* =========================================
+   AUTH TABS
+========================================= */
+
+function authTab(type) {
+
+    const loginForm = $("loginForm");
+    const signupForm = $("signupForm");
+
+    const loginTab = $("loginTab");
+    const signupTab = $("signupTab");
+
+    if (type === "login") {
+
+        loginForm.classList.remove("hidden");
+        signupForm.classList.add("hidden");
+
+        loginTab.classList.add("active");
+        signupTab.classList.remove("active");
+
+    } else {
+
+        signupForm.classList.remove("hidden");
+        loginForm.classList.add("hidden");
+
+        signupTab.classList.add("active");
+        loginTab.classList.remove("active");
+
     }
 
-    currentUser = data.user;
+}
 
-    await loadInstitution();
-
-});
+window.authTab = authTab;
 
 
-// 6. REGISTER INSTITUTION
-document.getElementById("signupForm")?.addEventListener("submit", async e => {
+/* =========================================
+   FORM EVENTS
+========================================= */
 
-    e.preventDefault();
+function bindForms() {
 
-    const name = document.getElementById("institutionName").value.trim();
-    const email = document.getElementById("institutionEmail").value.trim();
-    const country = document.getElementById("institutionCountry").value.trim();
-    const city = document.getElementById("institutionCity").value.trim();
-    const password = document.getElementById("signupPassword").value;
+    $("loginForm").addEventListener("submit", login);
 
-    if (password.length < 6) {
-        notify("Password must contain at least 6 characters.");
-        return;
-    }
+    $("signupForm").addEventListener("submit", signup);
 
-    const { data, error } = await db.auth.signUp({
-        email,
-        password
-    });
+    $("examForm").addEventListener("submit", createExam);
 
-    if (error) {
-        notify(error.message);
-        return;
-    }
+    $("questionForm").addEventListener("submit", addQuestion);
 
-    if (!data.user) {
-        notify("Registration could not be completed.");
-        return;
-    }
-
-    if (!data.session) {
-        notify("Please verify your email, then log in.");
-        return;
-    }
-
-    currentUser = data.user;
-
-    const { error: institutionError } = await db.rpc(
-        "create_institution",
-        {
-            institution_name: name,
-            institution_email: email,
-            institution_country: country,
-            institution_city: city
-        }
+    $("studentStartForm").addEventListener(
+        "submit",
+        startStudentExam
     );
 
-    if (institutionError) {
-        notify("Account created, but institution setup failed: " +
-            institutionError.message);
-        return;
+}
+
+
+/* =========================================
+   INSTITUTION REGISTRATION
+========================================= */
+
+async function signup(event) {
+
+    event.preventDefault();
+
+    if (!db) return;
+
+    const name = $("institutionName").value.trim();
+    const email = $("institutionEmail").value.trim();
+    const country = $("institutionCountry").value.trim();
+    const city = $("institutionCity").value.trim();
+    const password = $("signupPassword").value;
+
+    showMessage("authMessage", "Creating account...");
+
+    try {
+
+        const { data, error } = await db.auth.signUp({
+            email,
+            password
+        });
+
+        if (error) throw error;
+
+        if (!data.session) {
+
+            showMessage(
+                "authMessage",
+                "Account created. Please verify your email, then login."
+            );
+
+            return;
+        }
+
+        currentUser = data.user;
+
+        const { data: institutionId, error: institutionError } =
+            await db.rpc("hewad_create_institution", {
+                p_institution_name: name,
+                p_institution_email: email,
+                p_institution_country: country,
+                p_institution_city: city
+            });
+
+        if (institutionError) throw institutionError;
+
+        await loadInstitution();
+
+        showPage("dashboardPage");
+
+        notify("Institution registered successfully.");
+
+    } catch (error) {
+
+        handleError(error);
+
     }
-
-    notify("Institution registered successfully!");
-
-    await loadInstitution();
-
-});
-
-
-// 7. LOAD INSTITUTION
-async function loadInstitution() {
-
-    if (!currentUser) return;
-
-    const { data, error } = await db
-        .from("institution_members")
-        .select(`
-            institution_id,
-            role,
-            institutions (
-                id,
-                name,
-                email,
-                country,
-                city
-            )
-        `)
-        .eq("user_id", currentUser.id)
-        .limit(1)
-        .maybeSingle();
-
-    if (error) {
-        console.error(error);
-        return;
-    }
-
-    if (!data || !data.institutions) {
-        showPage("institutionPage");
-        return;
-    }
-
-    currentInstitution = data.institutions;
-
-    const institutionTitle = document.getElementById("dashboardInstitution");
-
-    if (institutionTitle) {
-        institutionTitle.textContent = currentInstitution.name;
-    }
-
-    showPage("dashboardPage");
-
-    await loadExams();
 
 }
 
 
-// 8. LOGOUT
+/* =========================================
+   INSTITUTION LOGIN
+========================================= */
+
+async function login(event) {
+
+    event.preventDefault();
+
+    if (!db) return;
+
+    const email = $("loginEmail").value.trim();
+    const password = $("loginPassword").value;
+
+    showMessage("authMessage", "Signing in...");
+
+    try {
+
+        const { data, error } = await db.auth.signInWithPassword({
+            email,
+            password
+        });
+
+        if (error) throw error;
+
+        currentUser = data.user;
+
+        await loadInstitution();
+
+        showPage("dashboardPage");
+
+    } catch (error) {
+
+        handleError(error);
+
+    }
+
+}
+
+
+/* =========================================
+   LOAD INSTITUTION
+========================================= */
+
+async function loadInstitution() {
+
+    if (!currentUser || !db) return;
+
+    try {
+
+        const { data, error } = await db
+            .from("hewad_institutions")
+            .select("*")
+            .eq("owner_id", currentUser.id)
+            .maybeSingle();
+
+        if (error) throw error;
+
+        currentInstitution = data;
+
+        if (!currentInstitution) {
+
+            $("logoutBtn").classList.remove("hidden");
+
+            showPage("institutionPage");
+
+            authTab("signup");
+
+            showMessage(
+                "authMessage",
+                "Your account has no institution profile. Please complete registration.",
+                true
+            );
+
+            return;
+        }
+
+        $("dashboardInstitution").textContent =
+            currentInstitution.institution_name;
+
+        $("logoutBtn").classList.remove("hidden");
+
+        await loadExams();
+
+        await loadDashboardStats();
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
+
+}
+
+
+/* =========================================
+   LOGOUT
+========================================= */
+
 async function logout() {
 
-    if (questionTimer) {
-        clearInterval(questionTimer);
-    }
+    if (!db) return;
 
     const { error } = await db.auth.signOut();
 
@@ -257,485 +374,672 @@ async function logout() {
     currentUser = null;
     currentInstitution = null;
 
+    $("logoutBtn").classList.add("hidden");
+
     showPage("homePage");
 
 }
 
-
-// 9. LOAD EXAMS
-async function loadExams() {
-
-    if (!currentInstitution) return;
-
-    const { data, error } = await db
-        .from("exams")
-        .select("*")
-        .eq("institution_id", currentInstitution.id)
-        .order("created_at", { ascending: false });
-
-    if (error) {
-        console.error(error);
-        return;
-    }
-
-    const container = document.getElementById("examList");
-
-    if (!container) return;
-
-    container.innerHTML = "";
-
-    if (!data || data.length === 0) {
-        container.innerHTML = "<p>No exams created yet.</p>";
-        return;
-    }
-
-    data.forEach(exam => {
-
-        const card = document.createElement("div");
-        card.className = "exam-card";
-
-        card.innerHTML = `
-            <h3>${safeText(exam.title)}</h3>
-            <p>${safeText(exam.subject || "")}</p>
-            <p>Status: ${safeText(exam.status)}</p>
-            <p>Duration: ${safeText(exam.duration_minutes)} minutes</p>
-            <p>Access code: <strong>${safeText(exam.access_code)}</strong></p>
-
-            <button onclick="manageQuestions('${exam.id}')">
-                Questions
-            </button>
-
-            <button onclick="publishExam('${exam.id}')">
-                Publish
-            </button>
-
-            <button onclick="closeExam('${exam.id}')">
-                Close
-            </button>
-
-            <button onclick="viewExamResults('${exam.id}')">
-                Results
-            </button>
-        `;
-
-        container.appendChild(card);
-
-    });
-
-}
+window.logout = logout;
 
 
-// 10. CREATE EXAM
-document.getElementById("examForm")?.addEventListener("submit", async e => {
+/* =========================================
+   CREATE EXAM
+========================================= */
 
-    e.preventDefault();
+async function createExam(event) {
+
+    event.preventDefault();
 
     if (!currentInstitution) {
-        notify("Institution not found.");
+        notify("Please login first.");
         return;
     }
 
-    const title = document.getElementById("examTitle").value.trim();
-    const subject = document.getElementById("examSubject").value.trim();
-    const description = document.getElementById("examDescription").value.trim();
+    const title = $("examTitle").value.trim();
+    const subject = $("examSubject").value.trim();
+    const description = $("examDescription").value.trim();
 
-    const duration = Number(document.getElementById("examDuration").value);
-    const seconds = Number(document.getElementById("questionSeconds").value);
-    const pass = Number(document.getElementById("passPercentage").value);
+    const seconds = Number($("examSeconds").value);
+    const pass = Number($("examPass").value);
 
-    let accessCode = document.getElementById("accessCode").value.trim();
+    const accessCode = $("examAccessCode").value.trim();
+
+    const startValue = $("examStart").value;
+    const endValue = $("examEnd").value;
 
     if (!accessCode) {
-        accessCode = generateAccessCode();
-    }
-
-    if (
-        !title ||
-        !duration ||
-        !seconds ||
-        pass < 0 ||
-        pass > 100
-    ) {
-        notify("Please enter valid exam information.");
+        notify("Please enter an access code.");
         return;
     }
 
-    const { data, error } = await db
-        .from("exams")
-        .insert({
-            institution_id: currentInstitution.id,
-            title,
-            subject,
-            description,
-            duration_minutes: duration,
-            seconds_per_question: seconds,
-            pass_percentage: pass,
-            access_code: accessCode,
-            status: "draft"
-        })
-        .select()
-        .single();
+    if (seconds < 5 || pass < 1 || pass > 100) {
+        notify("Please check exam settings.");
+        return;
+    }
 
-    if (error) {
+    try {
+
+        const { data, error } = await db
+            .from("hewad_exams")
+            .insert({
+                institution_id: currentInstitution.id,
+                title,
+                subject,
+                description,
+                seconds_per_question: seconds,
+                pass_percentage: pass,
+                access_code: accessCode,
+                start_at: startValue
+                    ? new Date(startValue).toISOString()
+                    : null,
+                end_at: endValue
+                    ? new Date(endValue).toISOString()
+                    : null,
+                status: "draft"
+            })
+            .select()
+            .single();
+
+        if (error) throw error;
+
+        currentExam = data;
+
+        $("examForm").reset();
+
+        $("examSeconds").value = 20;
+        $("examPass").value = 60;
+
+        await loadExams();
+
+        await loadDashboardStats();
+
+        await loadQuestionList();
+
+        $("questionExamTitle").textContent = data.title;
+
+        showPage("questionPage");
+
+        notify("Exam created. Now add questions.");
+
+    } catch (error) {
+
         notify(error.message);
-        return;
+
     }
-
-    currentExam = data;
-
-    notify("Exam created successfully. Access code: " + accessCode);
-
-    e.target.reset();
-
-    await loadExams();
-
-    manageQuestions(data.id);
-
-});
-
-
-// 11. MANAGE QUESTIONS
-async function manageQuestions(examId) {
-
-    currentExam = { id: examId };
-
-    showPage("questionsPage");
-
-    await loadQuestions(examId);
 
 }
 
 
-async function loadQuestions(examId) {
+/* =========================================
+   LOAD EXAMS
+========================================= */
 
-    const { data, error } = await db
-        .from("questions")
-        .select("*")
-        .eq("exam_id", examId)
-        .order("question_order", { ascending: true });
+async function loadExams() {
 
-    if (error) {
-        notify(error.message);
-        return;
+    if (!currentInstitution || !db) return;
+
+    const container = $("examList");
+
+    container.innerHTML = "<p>Loading examinations...</p>";
+
+    try {
+
+        const { data, error } = await db
+            .from("hewad_exams")
+            .select("*")
+            .eq("institution_id", currentInstitution.id)
+            .order("created_at", { ascending: false });
+
+        if (error) throw error;
+
+        if (!data.length) {
+
+            container.innerHTML =
+                "<p>No examinations created yet.</p>";
+
+            return;
+        }
+
+        container.innerHTML = "";
+
+        data.forEach(exam => {
+
+            const item = document.createElement("div");
+
+            item.className = "exam-item";
+
+            const details = document.createElement("div");
+
+            const title = document.createElement("h4");
+            title.textContent = exam.title;
+
+            const info = document.createElement("p");
+
+            info.textContent =
+                `${exam.subject || "General"} | Code: ${exam.access_code} | Status: ${exam.status}`;
+
+            details.append(title, info);
+
+            const actions = document.createElement("div");
+
+            const manage = document.createElement("button");
+
+            manage.className = "btn btn-primary";
+            manage.textContent = "Questions";
+
+            manage.onclick = async () => {
+
+                currentExam = exam;
+
+                $("questionExamTitle").textContent = exam.title;
+
+                await loadQuestionList();
+
+                showPage("questionPage");
+
+            };
+
+            const results = document.createElement("button");
+
+            results.className = "btn btn-outline";
+            results.textContent = "Results";
+
+            results.onclick = async () => {
+
+                currentExam = exam;
+
+                await loadResults();
+
+                showPage("resultsPage");
+
+            };
+
+            actions.append(manage, results);
+
+            item.append(details, actions);
+
+            container.appendChild(item);
+
+        });
+
+    } catch (error) {
+
+        container.innerHTML =
+            `<p>${escapeHTML(error.message)}</p>`;
+
     }
 
-    const container = document.getElementById("questionList");
+}
 
-    if (!container) return;
+window.loadExams = loadExams;
 
-    container.innerHTML = "";
 
-    (data || []).forEach((q, index) => {
+/* =========================================
+   DASHBOARD STATISTICS
+========================================= */
 
-        const item = document.createElement("div");
-        item.className = "question-card";
+async function loadDashboardStats() {
 
-        item.innerHTML = `
-            <p><strong>${index + 1}.</strong> ${safeText(q.question_text)}</p>
-            <p>A. ${safeText(q.option_a)}</p>
-            <p>B. ${safeText(q.option_b)}</p>
-            <p>C. ${safeText(q.option_c)}</p>
-            <p>D. ${safeText(q.option_d)}</p>
-            <p>Marks: ${safeText(q.marks)}</p>
-        `;
+    if (!currentInstitution || !db) return;
 
-        container.appendChild(item);
+    try {
 
-    });
+        const { data: exams, error: examError } = await db
+            .from("hewad_exams")
+            .select("id,status")
+            .eq("institution_id", currentInstitution.id);
+
+        if (examError) throw examError;
+
+        const examIds = exams.map(e => e.id);
+
+        $("totalExams").textContent = exams.length;
+
+        $("publishedExams").textContent =
+            exams.filter(e => e.status === "published").length;
+
+        if (!examIds.length) {
+
+            $("totalStudents").textContent = 0;
+            $("totalAttempts").textContent = 0;
+
+            return;
+        }
+
+        const { data: attempts, error: attemptError } = await db
+            .from("hewad_attempts")
+            .select("student_name")
+            .in("exam_id", examIds);
+
+        if (attemptError) throw attemptError;
+
+        $("totalAttempts").textContent = attempts.length;
+
+        $("totalStudents").textContent =
+            new Set(attempts.map(a => a.student_name)).size;
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
 
 }
 
 
-// 12. ADD QUESTION
-document.getElementById("questionForm")?.addEventListener("submit", async e => {
+/* =========================================
+   ADD QUESTION
+========================================= */
 
-    e.preventDefault();
+async function addQuestion(event) {
 
-    if (!currentExam?.id) {
+    event.preventDefault();
+
+    if (!currentExam) {
+        notify("Select an examination first.");
+        return;
+    }
+
+    const question = {
+        exam_id: currentExam.id,
+        question_text: $("questionText").value.trim(),
+
+        option_a: $("optionA").value.trim(),
+        option_b: $("optionB").value.trim(),
+        option_c: $("optionC").value.trim(),
+        option_d: $("optionD").value.trim(),
+
+        correct_option: $("correctOption").value,
+
+        marks: Number($("questionMarks").value),
+
+        question_order: 1
+    };
+
+    try {
+
+        const { data: existing, error: countError } = await db
+            .from("hewad_questions")
+            .select("id")
+            .eq("exam_id", currentExam.id);
+
+        if (countError) throw countError;
+
+        question.question_order = existing.length + 1;
+
+        const { error } = await db
+            .from("hewad_questions")
+            .insert(question);
+
+        if (error) throw error;
+
+        $("questionForm").reset();
+
+        $("questionMarks").value = 1;
+
+        await loadQuestionList();
+
+        notify("Question added successfully.");
+
+    } catch (error) {
+
+        notify(error.message);
+
+    }
+
+}
+
+
+/* =========================================
+   LOAD QUESTION LIST
+========================================= */
+
+async function loadQuestionList() {
+
+    if (!currentExam) return;
+
+    const list = $("questionList");
+
+    list.innerHTML = "<p>Loading questions...</p>";
+
+    try {
+
+        const { data, error } = await db
+            .from("hewad_questions")
+            .select("*")
+            .eq("exam_id", currentExam.id)
+            .order("question_order");
+
+        if (error) throw error;
+
+        if (!data.length) {
+
+            list.innerHTML = "<p>No questions added yet.</p>";
+
+            return;
+        }
+
+        list.innerHTML = "";
+
+        data.forEach((question, index) => {
+
+            const item = document.createElement("div");
+
+            item.className = "question-item";
+
+            const title = document.createElement("strong");
+
+            title.textContent =
+                `${index + 1}. ${question.question_text}`;
+
+            const details = document.createElement("p");
+
+            details.textContent =
+                `A: ${question.option_a} | B: ${question.option_b} | C: ${question.option_c} | D: ${question.option_d} | Correct: ${question.correct_option}`;
+
+            const remove = document.createElement("button");
+
+            remove.className = "btn btn-danger";
+            remove.textContent = "Delete";
+
+            remove.onclick = async () => {
+
+                if (!confirm("Delete this question?")) return;
+
+                const { error } = await db
+                    .from("hewad_questions")
+                    .delete()
+                    .eq("id", question.id);
+
+                if (error) {
+                    notify(error.message);
+                    return;
+                }
+
+                await loadQuestionList();
+
+            };
+
+            item.append(title, details, remove);
+
+            list.appendChild(item);
+
+        });
+
+    } catch (error) {
+
+        list.innerHTML =
+            `<p>${escapeHTML(error.message)}</p>`;
+
+    }
+
+}
+
+
+/* =========================================
+   PUBLISH EXAM
+========================================= */
+
+async function publishExam() {
+
+    if (!currentExam) {
         notify("Select an exam first.");
         return;
     }
 
-    const questionText = document.getElementById("questionText").value.trim();
-    const optionA = document.getElementById("optionA").value.trim();
-    const optionB = document.getElementById("optionB").value.trim();
-    const optionC = document.getElementById("optionC").value.trim();
-    const optionD = document.getElementById("optionD").value.trim();
-    const correct = document.getElementById("correctOption").value;
-    const marks = Number(document.getElementById("questionMarks").value);
+    try {
 
-    if (!questionText || !optionA || !optionB || !optionC || !optionD) {
-        notify("Please complete all question fields.");
-        return;
-    }
+        const { count, error: countError } = await db
+            .from("hewad_questions")
+            .select("*", {
+                count: "exact",
+                head: true
+            })
+            .eq("exam_id", currentExam.id);
 
-    const { count, error: countError } = await db
-        .from("questions")
-        .select("*", { count: "exact", head: true })
-        .eq("exam_id", currentExam.id);
+        if (countError) throw countError;
 
-    if (countError) {
-        notify(countError.message);
-        return;
-    }
+        if (!count) {
+            notify("Add at least one question before publishing.");
+            return;
+        }
 
-    const { data: question, error } = await db
-        .from("questions")
-        .insert({
-            exam_id: currentExam.id,
-            question_text: questionText,
-            option_a: optionA,
-            option_b: optionB,
-            option_c: optionC,
-            option_d: optionD,
-            marks: marks || 1,
-            question_order: (count || 0) + 1
-        })
-        .select()
-        .single();
+        const { data, error } = await db
+            .from("hewad_exams")
+            .update({ status: "published" })
+            .eq("id", currentExam.id)
+            .select()
+            .single();
 
-    if (error) {
+        if (error) throw error;
+
+        currentExam = data;
+
+        await loadExams();
+
+        await loadDashboardStats();
+
+        notify("Exam published successfully.");
+
+        showPage("dashboardPage");
+
+    } catch (error) {
+
         notify(error.message);
-        return;
+
     }
-
-    const { error: keyError } = await db
-        .from("question_keys")
-        .insert({
-            question_id: question.id,
-            correct_option: correct
-        });
-
-    if (keyError) {
-        notify("Question saved, but answer key failed: " + keyError.message);
-        return;
-    }
-
-    notify("Question added successfully.");
-
-    e.target.reset();
-
-    await loadQuestions(currentExam.id);
-
-});
-
-
-// 13. PUBLISH EXAM
-async function publishExam(examId) {
-
-    const { data: questions, error: qError } = await db
-        .from("questions")
-        .select("id")
-        .eq("exam_id", examId);
-
-    if (qError) {
-        notify(qError.message);
-        return;
-    }
-
-    if (!questions || questions.length === 0) {
-        notify("Add questions before publishing.");
-        return;
-    }
-
-    const { error } = await db
-        .from("exams")
-        .update({ status: "published" })
-        .eq("id", examId);
-
-    if (error) {
-        notify(error.message);
-        return;
-    }
-
-    notify("Exam published successfully.");
-
-    await loadExams();
 
 }
 
+window.publishExam = publishExam;
 
-// 14. CLOSE EXAM
-async function closeExam(examId) {
+
+/* =========================================
+   CLOSE EXAM
+========================================= */
+
+async function closeExam() {
+
+    if (!currentExam) {
+        notify("Select an exam first.");
+        return;
+    }
 
     if (!confirm("Are you sure you want to close this exam?")) {
         return;
     }
 
-    const { error } = await db
-        .from("exams")
-        .update({ status: "closed" })
-        .eq("id", examId);
+    try {
 
-    if (error) {
+        const { data, error } = await db
+            .from("hewad_exams")
+            .update({ status: "closed" })
+            .eq("id", currentExam.id)
+            .select()
+            .single();
+
+        if (error) throw error;
+
+        currentExam = data;
+
+        await loadExams();
+
+        await loadDashboardStats();
+
+        showPage("dashboardPage");
+
+        notify("Exam closed.");
+
+    } catch (error) {
+
         notify(error.message);
-        return;
+
     }
-
-    notify("Exam closed.");
-
-    await loadExams();
 
 }
 
-
-// 15. STUDENT START EXAM
-document.getElementById("studentStartForm")?.addEventListener("submit", async e => {
-
-    e.preventDefault();
-
-    const accessCode = document.getElementById("studentAccessCode").value.trim();
-    const studentName = document.getElementById("studentName").value.trim();
-    const fatherName = document.getElementById("studentFather").value.trim();
-    const institutionName = document.getElementById("studentInstitution").value.trim();
-    const faculty = document.getElementById("studentFaculty").value.trim();
-    const semester = document.getElementById("studentSemester").value.trim();
-
-    if (!accessCode || !studentName || !fatherName) {
-        notify("Please complete your information.");
-        return;
-    }
-
-    const { data, error } = await db.rpc("student_start_exam", {
-        p_access_code: accessCode,
-        p_student_name: studentName,
-        p_father_name: fatherName,
-        p_institution_name: institutionName,
-        p_faculty: faculty,
-        p_semester: semester
-    });
-
-    if (error) {
-        notify(error.message);
-        return;
-    }
-
-    const result = Array.isArray(data) ? data[0] : data;
-
-    if (!result || !result.attempt_id || !result.questions) {
-        notify("Unable to start exam.");
-        return;
-    }
-
-    currentAttempt = result.attempt_id;
-    currentExam = result.exam;
-
-    examQuestions = result.questions;
-
-    if (examQuestions.length === 0) {
-        notify("This exam has no questions.");
-        return;
-    }
-
-    questionIndex = 0;
-    examAnswers = {};
-
-    currentQuestionSeconds =
-        Number(currentExam.seconds_per_question) || 20;
-
-    showPage("examPage");
-
-    displayQuestion();
-
-});
+window.closeExam = closeExam;
 
 
-// 16. DISPLAY QUESTION
-function displayQuestion() {
+/* =========================================
+   STUDENT START EXAM
+========================================= */
 
-    if (questionIndex >= examQuestions.length) {
-        finishExam();
-        return;
-    }
+async function startStudentExam(event) {
 
-    const q = examQuestions[questionIndex];
+    event.preventDefault();
 
-    const questionNumber = document.getElementById("questionNumber");
-    const questionText = document.getElementById("examQuestion");
-    const optionsContainer = document.getElementById("examOptions");
-    const progress = document.getElementById("examProgress");
+    const accessCode = $("studentAccessCode").value.trim();
 
-    if (questionNumber) {
-        questionNumber.textContent =
-            `Question ${questionIndex + 1} of ${examQuestions.length}`;
-    }
+    currentStudent = {
+        name: $("studentName").value.trim(),
+        father: $("studentFather").value.trim(),
+        institution: $("studentInstitution").value.trim(),
+        faculty: $("studentFaculty").value.trim(),
+        semester: $("studentSemester").value.trim()
+    };
 
-    if (questionText) {
-        questionText.textContent = q.question_text;
-    }
+    showMessage("studentMessage", "Checking examination...");
 
-    if (progress) {
-        progress.style.width =
-            ((questionIndex + 1) / examQuestions.length * 100) + "%";
-    }
+    try {
 
-    if (!optionsContainer) return;
+        const { data, error } = await db.rpc(
+            "hewad_student_start_exam",
+            {
+                p_access_code: accessCode,
+                p_student_name: currentStudent.name,
+                p_father_name: currentStudent.father,
+                p_institution_name: currentStudent.institution,
+                p_faculty: currentStudent.faculty,
+                p_semester: currentStudent.semester
+            }
+        );
 
-    optionsContainer.innerHTML = "";
+        if (error) throw error;
 
-    const options = [
-        ["A", q.option_a],
-        ["B", q.option_b],
-        ["C", q.option_c],
-        ["D", q.option_d]
-    ];
+        currentAttemptId = data.attempt_id;
 
-    options.forEach(([letter, value]) => {
+        currentExam = data.exam;
 
-        const button = document.createElement("button");
+        examQuestions = data.questions || [];
 
-        button.className = "answer-option";
-        button.textContent = `${letter}. ${value}`;
-
-        button.onclick = () => selectAnswer(letter);
-
-        optionsContainer.appendChild(button);
-
-    });
-
-    startQuestionTimer();
-
-}
-
-
-// 17. SELECT ANSWER
-function selectAnswer(letter) {
-
-    if (examAnswers[questionIndex]) return;
-
-    examAnswers[questionIndex] = letter;
-
-    document.querySelectorAll(".answer-option").forEach(button => {
-
-        button.disabled = true;
-
-        if (button.textContent.startsWith(letter + ".")) {
-            button.classList.add("selected");
+        if (!examQuestions.length) {
+            throw new Error("No questions found.");
         }
 
-    });
+        currentQuestionIndex = 0;
 
-    setTimeout(() => {
-        nextQuestion();
-    }, 500);
+        selectedAnswers = {};
+
+        $("runningExamTitle").textContent =
+            currentExam.title;
+
+        showPage("examPage");
+
+        displayQuestion();
+
+    } catch (error) {
+
+        showMessage(
+            "studentMessage",
+            error.message,
+            true
+        );
+
+    }
 
 }
 
 
-// 18. QUESTION TIMER
-function startQuestionTimer() {
+/* =========================================
+   DISPLAY QUESTION
+========================================= */
+
+function displayQuestion() {
 
     clearInterval(questionTimer);
 
-    secondsLeft = currentQuestionSeconds;
+    if (currentQuestionIndex >= examQuestions.length) {
 
-    updateTimerDisplay();
+        submitStudentExam();
+
+        return;
+    }
+
+    const question = examQuestions[currentQuestionIndex];
+
+    $("questionCounter").textContent =
+        `Question ${currentQuestionIndex + 1} of ${examQuestions.length}`;
+
+    $("questionMarksDisplay").textContent =
+        `${question.marks} Marks`;
+
+    $("runningQuestion").textContent =
+        question.question_text;
+
+    $("progressBar").style.width =
+        `${((currentQuestionIndex + 1) / examQuestions.length) * 100}%`;
+
+    const options = [
+        ["A", question.option_a],
+        ["B", question.option_b],
+        ["C", question.option_c],
+        ["D", question.option_d]
+    ];
+
+    const container = $("runningOptions");
+
+    container.innerHTML = "";
+
+    options.forEach(([key, value]) => {
+
+        const label = document.createElement("label");
+
+        label.className = "option";
+
+        const input = document.createElement("input");
+
+        input.type = "radio";
+        input.name = "examAnswer";
+        input.value = key;
+
+        if (selectedAnswers[question.id] === key) {
+            input.checked = true;
+            label.classList.add("selected");
+        }
+
+        input.addEventListener("change", () => {
+
+            selectedAnswers[question.id] = key;
+
+            container.querySelectorAll(".option").forEach(item => {
+                item.classList.remove("selected");
+            });
+
+            label.classList.add("selected");
+
+        });
+
+        const span = document.createElement("span");
+
+        span.textContent = `${key}. ${value}`;
+
+        label.append(input, span);
+
+        container.appendChild(label);
+
+    });
+
+    secondsLeft = Number(currentExam.seconds_per_question) || 20;
+
+    updateTimer();
 
     questionTimer = setInterval(() => {
 
         secondsLeft--;
 
-        updateTimerDisplay();
+        updateTimer();
 
         if (secondsLeft <= 0) {
 
@@ -750,239 +1054,266 @@ function startQuestionTimer() {
 }
 
 
-function updateTimerDisplay() {
+/* =========================================
+   TIMER
+========================================= */
 
-    const timer = document.getElementById("questionTimer");
+function updateTimer() {
 
-    if (timer) {
-        timer.textContent = secondsLeft;
-    }
+    $("timer").textContent = secondsLeft;
+
+    $("timer").style.color =
+        secondsLeft <= 5 ? "#ef5350" : "#12c6b2";
 
 }
 
 
-// 19. NEXT QUESTION
+/* =========================================
+   NEXT QUESTION
+========================================= */
+
 function nextQuestion() {
 
     clearInterval(questionTimer);
 
-    questionIndex++;
-
-    if (questionIndex >= examQuestions.length) {
-        finishExam();
-        return;
-    }
+    currentQuestionIndex++;
 
     displayQuestion();
 
 }
 
+window.nextQuestion = nextQuestion;
 
-// 20. FINISH EXAM
-async function finishExam() {
+
+/* =========================================
+   SUBMIT STUDENT EXAM
+========================================= */
+
+async function submitStudentExam() {
 
     clearInterval(questionTimer);
 
-    showPage("resultPage");
-
-    const responseList = examQuestions.map((q, index) => ({
-        question_id: q.id,
-        selected_option: examAnswers[index] || null
+    const responses = examQuestions.map(question => ({
+        question_id: question.id,
+        selected_option:
+            selectedAnswers[question.id] || ""
     }));
 
-    const { data, error } = await db.rpc("student_submit_exam", {
-        p_attempt_id: currentAttempt,
-        p_responses: responseList
-    });
+    try {
 
-    if (error) {
+        const { data, error } = await db.rpc(
+            "hewad_student_submit_exam",
+            {
+                p_attempt_id: currentAttemptId,
+                p_responses: responses
+            }
+        );
+
+        if (error) throw error;
+
+        $("resultStudent").textContent =
+            currentStudent.name;
+
+        $("resultScore").textContent =
+            `${data.score} / ${data.total_marks}`;
+
+        $("resultStatus").textContent =
+            data.result_status;
+
+        $("resultStatus").className =
+            "result-status " +
+            (data.result_status === "FAILED" ? "failed" : "");
+
+        $("resultDetails").innerHTML = `
+            <p>Father Name: ${escapeHTML(currentStudent.father)}</p>
+            <p>Institution: ${escapeHTML(currentStudent.institution)}</p>
+            <p>Faculty: ${escapeHTML(currentStudent.faculty)}</p>
+            <p>Semester: ${escapeHTML(currentStudent.semester)}</p>
+            <p>Percentage: ${Number(data.percentage).toFixed(2)}%</p>
+        `;
+
+        showPage("resultPage");
+
+        currentAttemptId = null;
+
+    } catch (error) {
 
         notify("Submission failed: " + error.message);
 
-        const resultMessage = document.getElementById("finalResult");
+    }
 
-        if (resultMessage) {
-            resultMessage.textContent =
-                "Your result could not be submitted. Please contact the administrator.";
+}
+
+
+/* =========================================
+   LOAD RESULTS
+========================================= */
+
+async function loadResults() {
+
+    if (!currentExam) return;
+
+    const container = $("resultsList");
+
+    container.innerHTML = "<p>Loading results...</p>";
+
+    try {
+
+        const { data, error } = await db
+            .from("hewad_attempts")
+            .select("*")
+            .eq("exam_id", currentExam.id)
+            .order("score", { ascending: false });
+
+        if (error) throw error;
+
+        if (!data.length) {
+
+            container.innerHTML =
+                "<p>No student attempts yet.</p>";
+
+            return;
         }
 
-        return;
-    }
+        container.innerHTML = "";
 
-    const result = Array.isArray(data) ? data[0] : data;
+        data.forEach((result, index) => {
 
-    const score = result?.score ?? 0;
-    const status = result?.result_status || result?.status || "submitted";
+            const item = document.createElement("div");
 
-    const scoreElement = document.getElementById("finalScore");
-    const statusElement = document.getElementById("finalResult");
+            item.className = "result-item";
 
-    if (scoreElement) {
-        scoreElement.textContent = score;
-    }
+            const name = document.createElement("strong");
 
-    if (statusElement) {
-        statusElement.textContent = status;
+            name.textContent =
+                `${index + 1}. ${result.student_name}`;
+
+            const details = document.createElement("p");
+
+            details.textContent =
+                `Father: ${result.father_name} | Score: ${result.score}/${result.total_marks} | Result: ${result.result_status || result.status}`;
+
+            item.append(name, details);
+
+            container.appendChild(item);
+
+        });
+
+    } catch (error) {
+
+        container.innerHTML =
+            `<p>${escapeHTML(error.message)}</p>`;
+
     }
 
 }
 
 
-// 21. ADMIN RESULTS
-async function viewExamResults(examId) {
+/* =========================================
+   EXPORT RESULTS CSV
+========================================= */
 
-    showPage("resultsAdminPage");
+async function exportResults() {
 
-    const { data, error } = await db
-        .from("attempts")
-        .select("*")
-        .eq("exam_id", examId)
-        .eq("status", "submitted")
-        .order("score", { ascending: false });
+    if (!currentExam) {
+        notify("Select an examination first.");
+        return;
+    }
 
-    if (error) {
+    try {
+
+        const { data, error } = await db
+            .from("hewad_attempts")
+            .select("*")
+            .eq("exam_id", currentExam.id)
+            .order("score", { ascending: false });
+
+        if (error) throw error;
+
+        if (!data.length) {
+            notify("No results available.");
+            return;
+        }
+
+        const headers = [
+            "Rank",
+            "Student Name",
+            "Father Name",
+            "Institution",
+            "Faculty",
+            "Semester",
+            "Score",
+            "Total Marks",
+            "Result",
+            "Submitted At"
+        ];
+
+        const rows = data.map((item, index) => [
+            index + 1,
+            item.student_name,
+            item.father_name,
+            item.institution_name,
+            item.faculty,
+            item.semester,
+            item.score,
+            item.total_marks,
+            item.result_status,
+            item.submitted_at
+        ]);
+
+        const csv = [
+            headers,
+            ...rows
+        ].map(row =>
+            row.map(value =>
+                `"${String(value ?? "").replace(/"/g, '""')}"`
+            ).join(",")
+        ).join("\n");
+
+        const blob = new Blob(
+            ["\uFEFF" + csv],
+            { type: "text/csv;charset=utf-8;" }
+        );
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.href = url;
+        link.download = "HEWAD-Exam-Results.csv";
+
+        link.click();
+
+        URL.revokeObjectURL(url);
+
+    } catch (error) {
+
         notify(error.message);
-        return;
+
     }
 
-    const container = document.getElementById("adminResults");
+}
 
-    if (!container) return;
+window.exportResults = exportResults;
 
-    container.innerHTML = "";
 
-    if (!data || data.length === 0) {
-        container.innerHTML = "<p>No results available.</p>";
-        return;
-    }
+/* =========================================
+   HTML ESCAPE
+========================================= */
 
-    data.forEach((student, index) => {
+function escapeHTML(value) {
 
-        const row = document.createElement("div");
-
-        row.className = "result-row";
-
-        row.innerHTML = `
-            <span>${index + 1}</span>
-            <strong>${safeText(student.student_name)}</strong>
-            <span>${safeText(student.father_name)}</span>
-            <span>${safeText(student.score)}</span>
-            <span>${safeText(student.result_status || student.status)}</span>
-        `;
-
-        container.appendChild(row);
-
-    });
-
-    window.currentResults = data;
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[char]);
 
 }
 
 
-// 22. EXPORT RESULTS CSV
-function exportResults() {
-
-    const results = window.currentResults || [];
-
-    if (results.length === 0) {
-        notify("No results to export.");
-        return;
-    }
-
-    const headers = [
-        "Rank",
-        "Student Name",
-        "Father Name",
-        "Institution",
-        "Faculty",
-        "Semester",
-        "Score",
-        "Result"
-    ];
-
-    const rows = results.map((r, index) => [
-        index + 1,
-        r.student_name,
-        r.father_name,
-        r.institution_name,
-        r.faculty,
-        r.semester,
-        r.score,
-        r.result_status || r.status
-    ]);
-
-    const csv = [headers, ...rows]
-        .map(row => row.map(value =>
-            `"${String(value ?? "").replace(/"/g, '""')}"`
-        ).join(","))
-        .join("\n");
-
-    const blob = new Blob(
-        ["\uFEFF" + csv],
-        { type: "text/csv;charset=utf-8;" }
-    );
-
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = "HEWAD-ONLINE-EXAM-RESULTS.csv";
-
-    link.click();
-
-    URL.revokeObjectURL(url);
-
-}
-
-
-// 23. HOME BUTTON
-function openStudentPortal() {
-    showPage("studentPage");
-}
-
-
-// 24. EXAM EXIT WARNING
-window.addEventListener("beforeunload", event => {
-
-    if (currentAttempt && questionTimer) {
-
-        event.preventDefault();
-        event.returnValue = "";
-
-    }
-
-});
-
-
-// 25. PREVENT RIGHT CLICK DURING EXAM
-document.addEventListener("contextmenu", event => {
-
-    if (currentAttempt && questionTimer) {
-        event.preventDefault();
-    }
-
-});
-
-
-// 26. CONNECTION CHECK
-async function checkConnection() {
-
-    if (!db) {
-        notify("Database is not initialized.");
-        return;
-    }
-
-    const { error } = await db
-        .from("institutions")
-        .select("id")
-        .limit(1);
-
-    if (error) {
-        notify("Connection problem: " + error.message);
-        return;
-    }
-
-    notify("Database connection successful.");
-
-}
+/* =========================================
+   END OF APPLICATION
+========================================= */
